@@ -136,6 +136,9 @@ test('factory SIGKILL after SPEC_TESTS_WRITTEN resumes the same saved spec exact
 
 test('SIGKILL in BUILDING resumes the interrupted job and skips a completed spec', { timeout: 30_000 }, async (t) => {
   const root = await fixture(t, 2);
+  // The actual factory is nested inside a Git checkout; demo must not reuse that repo.
+  await git(root, ['init']);
+  await git(root, ['-c', 'user.name=Factory Test', '-c', 'user.email=factory@example.invalid', 'commit', '--allow-empty', '-m', 'Enclosing checkout']);
   const checkpoint = join(root, 'state/checkpoint.json');
   const first = 'demo:01-slugify.md';
   const interrupted = 'demo:02-pagination.md';
@@ -150,6 +153,7 @@ test('SIGKILL in BUILDING resumes the interrupted job and skips a completed spec
   const saved = await readJson(checkpoint);
   assert.equal(saved.running, true);
   assert.equal(saved.jobs[first].phase, 'READY');
+  assert.equal(await git(root, ['branch', '--list', 'factory/*']), '');
   assert.equal(saved.jobs[interrupted].phase, 'BUILDING');
   const factory = new Factory(root, { demo: true });
   const state = await factory.run();

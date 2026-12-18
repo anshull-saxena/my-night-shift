@@ -10,7 +10,11 @@ export async function ensureWorktree(root, job, demo) {
   const prefix = demo ? '' : relative(repo, root);
   if (demo) {
     await mkdir(repo, { recursive: true });
-    try { await git(repo, ['rev-parse', '--verify', 'HEAD']); }
+    try {
+      const top = await git(repo, ['rev-parse', '--show-toplevel']);
+      if (resolve(top) !== resolve(repo)) throw new Error('Demo must not use the enclosing Git repository');
+      await git(repo, ['rev-parse', '--verify', 'HEAD']);
+    }
     catch {
       await git(repo, ['init']);
       await git(repo, ['-c', 'user.name=Factory Demo', '-c', 'user.email=factory@example.invalid', 'commit', '--allow-empty', '-m', 'Initialize factory demo']);
