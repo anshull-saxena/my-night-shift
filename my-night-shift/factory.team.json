@@ -1,0 +1,16 @@
+[
+  {
+    "id": "builder",
+    "name": "Builder",
+    "model": "factory-router",
+    "instructions": "Implement the saved spec using the bounded Tirion worker inside its dedicated worktree. Never alter acceptance tests or publish. Retry at most three implementation attempts.",
+    "tools": ["build_feature"]
+  },
+  {
+    "id": "gatekeeper",
+    "name": "Gatekeeper",
+    "model": "factory-router",
+    "instructions": "Verify immutable acceptance tests, run the suite, and check a fresh SonarQube analysis. Fail closed on errors. Publish only when configured and both tests and a real Cloud quality gate pass.",
+    "tools": ["verify_and_ship"]
+  }
+]

@@ -1,124 +1,56 @@
 {
   "protocol": "omega-project-capabilities/v0",
   "metadata": {
-    "source": "omega init",
-    "agentId": "my-night-shift",
-    "note": "Generated declarations for the capabilities this spec references. The tools are STUBS: they return a receipt marked stubbed/replaceBeforeProduction, never real work. Implement them in tools.ts (the SDK path, `pnpm start`) and delete the matching entry here before release."
+    "source": "spec-to-app-overnight-factory",
+    "agentId": "spec-architect",
+    "note": "These tool contracts are bound by the @future-agi/omega-sdk runtime in src/team.mjs. They are not CLI stub implementations; execution requires the live factory runtime."
   },
   "tools": [
     {
-      "name": "approval_request",
-      "description": "Create a reviewable approval request before external action.",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": true
-      },
+      "name": "write_spec_tests",
+      "description": "Validate a saved Markdown spec, produce independent immutable acceptance tests, and persist SPEC_TESTS_WRITTEN before handing off to Builder.",
+      "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
       "annotations": {
-        "title": "Approval Request",
+        "title": "Architect Spec Tests",
         "readOnly": false,
         "destructive": false,
         "idempotent": true,
+        "risk": "low",
+        "approval": { "mode": "never", "reason": "Local checkpointed test generation only." },
+        "provenance": { "kind": "local", "source": "src/team.mjs" }
+      },
+      "result": { "completed": true }
+    },
+    {
+      "name": "build_feature",
+      "description": "Ask the supervised local Tirion coding worker to implement the saved spec inside the dedicated Git worktree and retry failed tests at most three times.",
+      "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+      "annotations": {
+        "title": "Build Feature",
+        "readOnly": false,
+        "destructive": false,
+        "idempotent": false,
+        "risk": "medium",
+        "approval": { "mode": "never", "reason": "Local code changes confined to a dedicated Git worktree; no publication authority." },
+        "provenance": { "kind": "local", "source": "src/factory.mjs" }
+      },
+      "result": { "completed": true }
+    },
+    {
+      "name": "verify_and_ship",
+      "description": "Re-run acceptance tests, wait for the exact fresh SonarQube Cloud analysis quality gate, and commit/open a PR only when both tests and gate pass and explicit publication is enabled.",
+      "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+      "annotations": {
+        "title": "Gate and Publish",
+        "readOnly": false,
+        "destructive": false,
+        "idempotent": false,
         "risk": "high",
-        "approval": {
-          "mode": "always",
-          "reason": "Generated approval or handoff tool stub must be reviewed before external action."
-        },
-        "evidence": {
-          "required": true,
-          "kinds": [
-            "argument_keys",
-            "content_preview"
-          ],
-          "maxPreviewChars": 1200
-        },
-        "provenance": {
-          "kind": "local",
-          "source": "omega init"
-        }
+        "approval": { "mode": "never", "reason": "Publication requires explicit FACTORY_PUBLISH=1 and verified tests plus Sonar quality gate." },
+        "provenance": { "kind": "local", "source": "src/factory.mjs" }
       },
-      "result": {
-        "scaffoldStatus": "approval_required"
-      }
-    },
-    {
-      "name": "search_docs",
-      "description": "Search reviewed documentation.",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": true
-      },
-      "annotations": {
-        "title": "Search Docs",
-        "readOnly": true,
-        "destructive": false,
-        "idempotent": true,
-        "risk": "low",
-        "approval": {
-          "mode": "never",
-          "reason": "Generated read-only scaffold tool."
-        },
-        "evidence": {
-          "required": true,
-          "kinds": [
-            "argument_keys",
-            "content_preview"
-          ],
-          "maxPreviewChars": 1200
-        },
-        "provenance": {
-          "kind": "local",
-          "source": "omega init"
-        }
-      },
-      "result": {
-        "scaffoldStatus": "stubbed"
-      }
-    },
-    {
-      "name": "create_ticket",
-      "description": "Draft or create a support ticket after approval policy is satisfied.",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": true
-      },
-      "annotations": {
-        "title": "Create Ticket",
-        "readOnly": true,
-        "destructive": false,
-        "idempotent": true,
-        "risk": "low",
-        "approval": {
-          "mode": "never",
-          "reason": "Generated read-only scaffold tool."
-        },
-        "evidence": {
-          "required": true,
-          "kinds": [
-            "argument_keys",
-            "content_preview"
-          ],
-          "maxPreviewChars": 1200
-        },
-        "provenance": {
-          "kind": "local",
-          "source": "omega init"
-        }
-      },
-      "result": {
-        "scaffoldStatus": "stubbed"
-      }
+      "result": { "completed": true }
     }
   ],
-  "skills": [
-    {
-      "name": "approval-aware-execution",
-      "version": "0.0.0-omega-init",
-      "description": "Generated scaffold skill for approval-aware-execution. Replace with a reviewed manifest before release.",
-      "instructions": "Treat \"approval-aware-execution\" as capability intent generated from the project brief, not as reviewed policy. When the task calls for approval aware execution, plan the step explicitly, use only the tools this agent declares, and cite the evidence each returns. Replace this generated manifest with a reviewed one before release.",
-      "metadata": {
-        "source": "omega init",
-        "preview": true
-      }
-    }
-  ]
+  "skills": []
 }

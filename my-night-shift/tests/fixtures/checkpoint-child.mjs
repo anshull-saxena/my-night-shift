@@ -1,0 +1,11 @@
+import { CheckpointStore, acquireLock } from '../../src/checkpoint.mjs';
+const file = process.argv[2];
+await acquireLock(file.replace('checkpoint.json', 'factory.lock'));
+const store = new CheckpointStore(file);
+await store.start();
+const job = { id: 'killed.md', spec: 'saved input never reread', attempts: 1 };
+store.state.jobs[job.id] = job;
+store.state.activeJob = job.id;
+await store.transition(job, 'SPEC_TESTS_WRITTEN');
+process.send({ phase: job.phase });
+setInterval(() => {}, 1000);

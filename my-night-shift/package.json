@@ -1,9 +1,17 @@
 {
-  "name": "my-night-shift",
+  "name": "spec-to-app-overnight-factory",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
   "scripts": {
-    "start": "tsx quickstart.ts",
+    "start": "node --env-file-if-exists=.env src/cli.mjs",
+    "demo": "npm start -- --demo",
+    "test": "node --test tests/unit/*.test.mjs",
+    "coverage": "node scripts/coverage.mjs",
+    "check": "node scripts/check-factory.mjs && npm test && npm run typecheck",
+    "check:factory": "node scripts/check-factory.mjs",
     "typecheck": "tsc --noEmit",
     "validate": "omega validate --spec omega.agent.json --json",
     "workflow": "omega workflow run omega.workflow.json --input \"hello\" --json",
@@ -12,7 +20,9 @@
     "prepack": "npm run check:scaffold"
   },
   "dependencies": {
-    "@future-agi/omega-core": "1.5.0"
+    "@future-agi/omega-core": "^1.5.0",
+    "@future-agi/omega-memory": "^1.5.0",
+    "@future-agi/omega-sdk": "^1.5.0"
   },
   "devDependencies": {
     "@types/node": "^22.15.21",
