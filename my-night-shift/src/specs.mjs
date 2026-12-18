@@ -5,14 +5,17 @@ import { createHash } from 'node:crypto';
 export const digest = (value) => createHash('sha256').update(value).digest('hex');
 
 export async function pendingSpecs(root) {
-  const names = (await readdir(join(root, 'specs'))).filter((name) => /^[a-zA-Z0-9][\w.-]*\.md$/.test(name)).sort();
+  const names = (await readdir(join(root, 'specs'))).filter((name) => /^[a-zA-Z0-9][\w.-]*\.md$/.test(name)).sort((a, b) => a.localeCompare(b));
   return Promise.all(names.map(async (name) => ({ name, text: await readFile(join(root, 'specs', name), 'utf8') })));
 }
 
 export function parseContract(text) {
-  const block = /```json\s*\n([\s\S]*?)```/.exec(text);
-  if (!block) return null;
-  const contract = JSON.parse(block[1]);
+  const opening = /^```json[^\S\r\n]*\r?$/m.exec(text);
+  if (!opening) return null;
+  const start = opening.index + opening[0].length + 1;
+  const end = text.indexOf('```', start);
+  if (end === -1) return null;
+  const contract = JSON.parse(text.slice(start, end));
   if (!/^[a-z][a-z0-9-]*$/.test(contract.module) || !/^[a-zA-Z_$][\w$]*$/.test(contract.export)
     || !Array.isArray(contract.cases) || contract.cases.length === 0) throw new Error('Invalid acceptance contract');
   for (const item of contract.cases) {

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { checked } from './process.mjs';
 
 export async function localStaticGate(project, run = checked) {
-  const files = (await readdir(join(project, 'app'))).filter((name) => name.endsWith('.mjs')).sort();
+  const files = (await readdir(join(project, 'app'))).filter((name) => name.endsWith('.mjs')).sort((a, b) => a.localeCompare(b));
   if (files.length === 0) throw new Error('No application modules to check');
   for (const name of files) await run(process.execPath, ['--check', join(project, 'app', name)], { cwd: project });
   return { kind: 'local-static-fallback', status: 'PASS', sonarStatus: 'NOT_RUN', files: files.length,
@@ -23,7 +23,7 @@ export async function sonarGate(project, config, { run = checked, fetcher = fetc
     `-Dsonar.host.url=${host.origin}`, `-Dsonar.projectKey=${config.projectKey}`,
     ...(host.hostname === 'sonarqube.us' ? ['-Dsonar.region=us'] : []),
     `-Dsonar.organization=${config.organization}`, '-Dsonar.scanner.autoconfig.enabled=false',
-    '-Dsonar.sources=app', '-Dsonar.tests=tests', '-Dsonar.test.inclusions=**/*.test.mjs',
+    '-Dsonar.sources=app', '-Dsonar.tests=tests', '-Dsonar.test.inclusions=tests/*.test.mjs',
     '-Dsonar.exclusions=**/coverage/**',
     `-Dsonar.branch.name=${config.branch}`, '-Dsonar.scm.exclusions.disabled=true',
     '-Dsonar.javascript.lcov.reportPaths=coverage/lcov.info',

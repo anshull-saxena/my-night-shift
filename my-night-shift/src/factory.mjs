@@ -1,5 +1,6 @@
-import { appendFile, copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { access, appendFile, copyFile, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { delimiter, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { CommandSubagentRunner, LocalSandbox, createShellSubagentProfile } from '@future-agi/omega-core';
@@ -12,6 +13,25 @@ import { assertPublishable, sonarGate } from './quality.mjs';
 import { createTeam } from './team.mjs';
 
 const terminal = new Set(['SHIPPED', 'READY', 'FAILED']);
+
+async function workerExecutable(binary) {
+  // Resolve operator configuration before entering the generated checkout. Never use PATH's
+  // relative (including empty) entries or resolve a binary against the worker's checkout.
+  const candidates = isAbsolute(binary) ? [binary] : (process.env.PATH ?? '').split(delimiter)
+    .filter(isAbsolute).map((directory) => join(directory, binary));
+  if (!isAbsolute(binary) && (binary.includes('/') || binary.includes('\\') || !/^[\w.-]+$/.test(binary))) {
+    throw new Error('TIRION_BIN must be an absolute path or an executable name on PATH');
+  }
+  for (const candidate of candidates) {
+    try {
+      await access(candidate, constants.X_OK);
+      return await realpath(candidate);
+    } catch (error) {
+      if (!['ENOENT', 'ENOTDIR', 'EACCES'].includes(error.code)) throw error;
+    }
+  }
+  throw new Error('Tirion executable not found; set TIRION_BIN to its absolute path');
+}
 
 export class Factory {
   constructor(root, config = {}) {
@@ -37,6 +57,8 @@ export class Factory {
   }
   async run() {
     await mkdir(join(this.root, 'runs'), { recursive: true });
+    // Git and the confined worker resolve macOS aliases such as /var to /private/var.
+    this.root = await realpath(this.root);
     const release = await acquireLock(join(this.root, 'state', 'factory.lock'));
     let timer;
     try {
@@ -135,19 +157,21 @@ export class Factory {
 
   async worker(prompt, role) {
     const timeoutMs = Math.max(1000, Math.min(this.config.workerTimeoutMs, this.config.durationMs));
+    const binary = await workerExecutable(this.config.tirion ?? 'tirion');
     const profile = createShellSubagentProfile({ id: role, name: `${role} Tirion worker`, runtime: 'code-agent',
       command: process.execPath,
       args: [fileURLToPath(new URL('./tirion-worker.mjs', import.meta.url)), String(process.pid),
-        this.config.tirion ?? 'tirion', String(Math.ceil(timeoutMs / 1000)), prompt],
+        String(Math.ceil(timeoutMs / 1000))],
       cwd: this.job.project, timeoutMs: timeoutMs + 2000 });
     // LocalSandbox itself allows ambient env by default. Explicitly prevent SONAR/publication tokens
     // and credential-bearing host configuration from entering the child environment.
     const safeEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
       !/^(SONAR_|GITHUB_TOKEN$|GH_TOKEN$|GH_ENTERPRISE_TOKEN$|FACTORY_PUBLISH$|AWS_|AZURE_|GOOGLE_APPLICATION_CREDENTIALS$|OMEGA_)/.test(key)));
-    const sandbox = new LocalSandbox({ mode: 'local', root: this.job.worktree, inheritEnv: false, env: safeEnv });
+    const sandbox = new LocalSandbox({ mode: 'local', root: this.job.worktree, inheritEnv: false,
+      env: { ...safeEnv, FACTORY_WORKER_BINARY: binary } });
     await this.log('worker.started', { role, jobId: this.job.id, attempt: this.job.attempts });
     try {
-      const result = await new CommandSubagentRunner().run({ task: prompt, stdin: '', profile, sandbox,
+      const result = await new CommandSubagentRunner().run({ task: prompt, stdin: prompt, profile, sandbox,
         signal: this.controller.signal, parent: { agentId: role }, traceValueFree: true });
       await this.log('worker.finished', { role, status: result.status, exitCode: result.exitCode,
         stdout: result.stdout.slice(-12000), stderr: result.stderr.slice(-4000) });

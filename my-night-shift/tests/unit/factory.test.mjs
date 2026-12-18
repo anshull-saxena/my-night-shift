@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, copyFile, readFile, writeFile, rm, readdir, chmod } from 'node:fs/promises';
+import { mkdtemp, mkdir, copyFile, readFile, writeFile, rm, readdir, chmod, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -88,6 +88,8 @@ test('live Builder calls a CLI worker through Omega and never receives the Sonar
   const fake = join(root, 'fake-tirion.mjs');
   await copyFile(join(source, 'tests/fixtures/fake-tirion.mjs'), fake);
   await chmod(fake, 0o700);
+  await mkdir(join(root, 'tests/unit'), { recursive: true });
+  await writeFile(join(root, 'tests/unit/factory.test.mjs'), 'throw new Error("factory tests are not acceptance tests");\n');
   await git(root, ['init']);
   await git(root, ['add', '.']);
   await git(root, ['-c', 'user.name=Factory Test', '-c', 'user.email=factory@example.invalid', 'commit', '-m', 'Test baseline']);
@@ -129,4 +131,75 @@ test('factory SIGKILL after SPEC_TESTS_WRITTEN resumes the same saved spec exact
   assert.equal(state.jobs[job.id].spec, job.spec);
   assert.equal(state.crashEvents[0].phase, 'SPEC_TESTS_WRITTEN');
   assert.equal(state.history.filter((item) => item.phase === 'SPEC_TESTS_WRITTEN').length, 1);
+});
+
+
+test('SIGKILL in BUILDING resumes the interrupted job and skips a completed spec', { timeout: 30_000 }, async (t) => {
+  const root = await fixture(t, 2);
+  const checkpoint = join(root, 'state/checkpoint.json');
+  const first = 'demo:01-slugify.md';
+  const interrupted = 'demo:02-pagination.md';
+  const child = fork(join(source, 'tests/fixtures/factory-child.mjs'), [root, 'BUILDING', interrupted],
+    { stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
+  t.after(() => { if (child.exitCode === null && !child.killed) child.kill('SIGKILL'); });
+  const [message] = await once(child, 'message');
+  assert.equal(message.phase, 'BUILDING');
+  const exited = once(child, 'exit');
+  child.kill('SIGKILL');
+  assert.deepEqual(await exited, [null, 'SIGKILL']);
+  const saved = await readJson(checkpoint);
+  assert.equal(saved.running, true);
+  assert.equal(saved.jobs[first].phase, 'READY');
+  assert.equal(saved.jobs[interrupted].phase, 'BUILDING');
+  const factory = new Factory(root, { demo: true });
+  const state = await factory.run();
+  assert.deepEqual(state.crashEvents.map(({ jobId, phase }) => ({ jobId, phase })), [{ jobId: interrupted, phase: 'BUILDING' }]);
+  assert.deepEqual(state.jobs[first], saved.jobs[first]);
+  assert.equal(state.jobs[interrupted].phase, 'READY');
+  assert.equal(state.jobs[interrupted].attempts, 2);
+  assert.equal(state.running, false);
+  assert.ok(state.history.slice(saved.history.length).every(({ jobId }) => jobId === interrupted));
+  assert.equal(state.history.filter(({ jobId, phase }) => jobId === interrupted && phase === 'SPEC_TESTS_WRITTEN').length, 1);
+  if (process.env.SHOW_FACTORY_PROOF === '1') {
+    console.log(JSON.stringify({ checkpoint: await realpath(checkpoint), crashEvents: state.crashEvents,
+      completedSpecSkipped: first, resumedSpec: interrupted, final: state.jobs[interrupted].phase }));
+  }
+});
+
+
+test('a verified job publishes only generated files, using a local remote and stub PR command', { timeout: 30_000 }, async (t) => {
+  const root = await fixture(t);
+  const remote = await mkdtemp(join(tmpdir(), 'factory-remote-'));
+  const bin = await mkdtemp(join(tmpdir(), 'factory-bin-'));
+  t.after(() => Promise.all([rm(remote, { recursive: true, force: true }), rm(bin, { recursive: true, force: true })]));
+  await git(remote, ['init', '--bare']);
+  const fake = join(bin, 'tirion');
+  await copyFile(join(source, 'tests/fixtures/fake-tirion.mjs'), fake);
+  await chmod(fake, 0o700);
+  await writeFile(join(bin, 'gh'), '#!/bin/sh\ncase "$2" in list) echo "[]";; create) echo "https://example.invalid/pr/1";; *) exit 1;; esac\n', { mode: 0o700 });
+  const oldPath = process.env.PATH;
+  process.env.PATH = `${bin}:${oldPath}`;
+  t.after(() => { process.env.PATH = oldPath; });
+  await git(root, ['init', '-b', 'main']);
+  await git(root, ['config', 'user.name', 'Factory Test']);
+  await git(root, ['config', 'user.email', 'factory@example.invalid']);
+  await git(root, ['remote', 'add', 'origin', remote]);
+  await git(root, ['add', '.']);
+  await git(root, ['commit', '-m', 'Test baseline']);
+  const factory = new Factory(root, { publish: true, durationMs: 25_000 });
+  const gatekeeper = factory.gatekeeper.bind(factory);
+  factory.gatekeeper = async () => {
+    const { treeFingerprint } = await import('../../src/workspace.mjs');
+    assert.equal(factory.job.phase, 'TESTS_PASSED');
+    await factory.transition('GATE_PASSED', { verifiedTree: await treeFingerprint(factory.job.project),
+      gate: { kind: 'sonarqube-cloud', status: 'PASS', sonarStatus: 'OK', analysisId: 'stub-analysis' } });
+    await gatekeeper();
+  };
+  const state = await factory.run();
+  const job = Object.values(state.jobs)[0];
+  assert.equal(job.phase, 'SHIPPED', job.error);
+  assert.equal(job.prUrl, 'https://example.invalid/pr/1');
+  assert.equal(await git(remote, ['rev-parse', job.branch]), job.commit);
+  const files = await git(remote, ['diff-tree', '--no-commit-id', '--name-only', '-r', job.commit]);
+  assert.ok(files.split('\n').every((file) => /^(app|tests)\/[^/]+\.mjs$/.test(file)), files);
 });

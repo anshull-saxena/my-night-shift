@@ -38,7 +38,7 @@ export async function ensureWorktree(root, job, demo) {
 export async function treeFingerprint(project) {
   const entries = [];
   for (const directory of ['app', 'tests']) {
-    for (const name of (await readdir(join(project, directory))).sort()) {
+    for (const name of (await readdir(join(project, directory))).sort((a, b) => a.localeCompare(b))) {
       const file = join(project, directory, name);
       const stat = await lstat(file);
       if (stat.isDirectory() && directory === 'tests') continue;
@@ -50,32 +50,28 @@ export async function treeFingerprint(project) {
 }
 
 export async function testFiles(project) {
-  const walk = async (directory) => {
-    const files = [];
-    for (const entry of (await readdir(directory, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
-      if (entry.isSymbolicLink()) throw new Error('Symlinks are not allowed in tests');
-      if (entry.isDirectory()) files.push(...await walk(join(directory, entry.name)));
-      else if (entry.name.endsWith('.test.mjs')) files.push(join(directory, entry.name));
-    }
-    return files;
-  };
-  return walk(join(project, 'tests'));
+  const directory = join(project, 'tests');
+  const files = [];
+  for (const entry of (await readdir(directory, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
+    if (!entry.name.endsWith('.test.mjs')) continue;
+    if (!entry.isFile()) throw new Error('Acceptance tests must be regular files');
+    files.push(join(directory, entry.name));
+  }
+  return files;
 }
 
 export async function verifyChanges(job) {
   const changed = await git(job.worktree, ['status', '--porcelain', '--untracked-files=all']);
-  const allowed = [join(job.prefix, 'app') + '/', join(job.prefix, 'tests') + '/',
-    join(job.prefix, '.scannerwork') + '/', join(job.prefix, 'coverage') + '/'].map((value) => value.replaceAll('\\', '/'));
-  const owned = [join(job.prefix, 'app'), join(job.prefix, 'tests')].map((value) => value.replaceAll('\\', '/'));
-  for (const directory of owned) {
-    const existing = await git(job.worktree, ['ls-tree', '-r', '--name-only', 'HEAD', '--', directory]);
-    if (existing) throw new Error(`Worktree already contains files in factory-owned path ${directory}; refusing to overwrite or publish them`);
-  }
+  const path = (directory) => join(job.prefix, directory).replaceAll('\\', '/');
+  const owned = (file) => file.startsWith(`${path('app')}/`)
+    || (file.startsWith(`${path('tests')}/`) && /^[^/]+\.test\.mjs$/.test(file.slice(path('tests').length + 1)));
+  const existing = await git(job.worktree, ['ls-tree', '-r', '--name-only', 'HEAD', '--', path('app'), path('tests')]);
+  if (existing.split('\n').some(owned)) throw new Error('Worktree already contains factory-owned app or acceptance files');
   for (const line of changed.split('\n').filter(Boolean)) {
     const file = line.slice(3);
-    if (file.startsWith('"') || !allowed.some((prefix) => file.startsWith(prefix))) {
+    if (file.startsWith('"') || !owned(file)) {
       // Scanner output is never staged or published.
-      if (['.scannerwork', 'coverage'].some((directory) => file.startsWith(join(job.prefix, directory) + '/'))) continue;
+      if (['.scannerwork', 'coverage'].some((directory) => file.startsWith(`${path(directory)}/`))) continue;
       throw new Error(`Worker changed a forbidden path: ${file}`);
     }
   }
